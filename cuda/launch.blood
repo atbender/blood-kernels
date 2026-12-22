@@ -44,36 +44,56 @@ priv fn bits(arg: Arg) -> u64 {
     }
 }
 
-pub struct Kernel { priv handle: u64, priv sizes: Vec<u64> }
+@derive(Copy)
+priv struct Param { offset: u64, size: u64 }
 
-/// Resolve and inspect the parameter list once, outside a capture or loop.
-pub fn bind(module: u64, name: str) -> Kernel needs { Driver } fails { Error } {
+pub struct Kernel { priv handle: u64, priv params: Vec<Param>, priv bytes: u64 }
+
+/// Declare the entry's exact parameter count. Resolve the layout once,
+/// outside a capture or loop. Only valid parameter indices may be queried.
+pub fn bind(module: u64, name: str, count: u64) -> Kernel needs { Driver } fails { Error } {
+    if count > 64 { fail Error { call: "too many arguments", code: -1 } }
     let handle = lookup(module, name)?
-    let sizes: Vec<u64> = []
-    for i in 0..=64 {
+    let params: Vec<Param> = []
+    let bytes: u64 = 0
+    for i in 0..count {
         let offset: u64 = 0
         let size: u64 = 0
-        let code = Driver.param(handle, i, mut offset, mut size)
-        // CUDA_ERROR_INVALID_VALUE marks the first index past the last parameter.
-        if code == 1 { return Kernel { handle, sizes } }
-        check(code, "cuFuncGetParamInfo")?
+        check(Driver.param(handle, i, mut offset, mut size), "cuFuncGetParamInfo")?
         if size != 4 && size != 8 {
             fail Error { call: "expected 4 or 8 byte arguments", code: -1 }
         }
-        sizes.push(size)
+        params.push(Param { offset, size })
+        bytes = offset + size
     }
-    fail Error { call: "too many arguments", code: -1 }
+    Kernel { handle, params, bytes }
 }
 
-pub fn launch(kernel: Kernel, shape: Launch, args: [Arg]) needs { Driver } fails { Error } {
-    if args.len() != kernel.sizes.len() { fail Error { call: "argument count", code: -1 } }
-    let words: Vec<u64> = []
+priv fn validate_args(kernel: Kernel, args: [Arg]) fails { Error } {
+    if args.len() != kernel.params.len() { fail Error { call: "argument count", code: -1 } }
     for i in 0..args.len() {
         let wide = args[i] is .U64(_)
-        if wide != (kernel.sizes[i] == 8) { fail Error { call: "argument width", code: -1 } }
-        words.push(bits(args[i]))
+        if wide != (kernel.params[i].size == 8) { fail Error { call: "argument width", code: -1 } }
     }
-    launch_raw(kernel.handle, shape, words)?
+}
+
+/// Submit a bounded parameter buffer using the offsets reported by CUDA.
+/// The leading size_t is the buffer size, followed by the aligned payload.
+pub fn launch(kernel: Kernel, s: Launch, args: [Arg]) needs { Driver } fails { Error } {
+    validate(s)?
+    validate_args(kernel, args)?
+    let base = Driver.alloc_host(8 + kernel.bytes)
+    if base == 0 { fail Error { call: "malloc", code: -1 } }
+    defer Driver.free_host(base)
+    let _ = Driver.copy_host(base, [kernel.bytes], 8)
+    for i in 0..args.len() {
+        let p = kernel.params[i]
+        let _ = Driver.copy_host(base + 8 + p.offset, [bits(args[i])], p.size)
+    }
+    // CU_LAUNCH_PARAM_BUFFER_POINTER, BUFFER_SIZE and END from cuda.h.
+    let config: Vec<u64> = [1, base+8, 2, base, 0]
+    check(Driver.launch_packed(kernel.handle, s.grid, s.grid_y, s.grid_z, s.block,
+        s.block_y, s.block_z, s.shared_bytes, s.stream, 0, config), "cuLaunchKernel")?
 }
 
 /// For existing hosts that already know the signature. The caller must

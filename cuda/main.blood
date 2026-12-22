@@ -23,6 +23,8 @@ pub extern service Driver {
     fn get(@ptr mut data: [f32], address: u64, bytes: u64) -> i32 = "cuMemcpyDtoH_v2";
     fn launch(kernel: u64, gx: u32, gy: u32, gz: u32, bx: u32, by: u32, bz: u32,
               shared_bytes: u32, stream: u64, @ptr params: [u64], extra: u64) -> i32 = "cuLaunchKernel";
+    fn launch_packed(kernel: u64, gx: u32, gy: u32, gz: u32, bx: u32, by: u32, bz: u32,
+                     shared_bytes: u32, stream: u64, params: u64, @ptr extra: [u64]) -> i32 = "cuLaunchKernel";
     fn alloc_host(bytes: u64) -> u64 = "malloc";
     fn copy_host(address: u64, @ptr data: [u64], size: u64) -> u64 = "memcpy";
     fn free_host(ptr: u64) = "free";

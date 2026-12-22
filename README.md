@@ -45,7 +45,7 @@ On Linux with NVIDIA GB10, the CUDA driver and linkable `libcuda.so`, run `make 
 ## Packages
 
 - [ptx](ptx) generates elementwise f32 kernels and row reductions. Use the warp sum and vector load helpers when writing custom PTX. The caller supplies trusted code.
-- [cuda](cuda) manages primary contexts and linear device buffers, loads modules and checks argument widths before launch. Use `cuda.bind` once per entry. Keep each module and buffer alive until the GPU has finished. The raw interface trusts your argument layout and pointers.
+- [cuda](cuda) manages primary contexts and linear device buffers, loads modules and checks argument widths before launch. Use `cuda.bind(module, name, parameter_count)` once per entry. Supply the exact parameter count from its PTX declaration. Keep each module and buffer alive until the GPU has finished. The raw interface trusts your argument layout and pointers.
 
 ## Credits
 

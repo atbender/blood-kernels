@@ -23,3 +23,11 @@ test "parameter slots preserve the scalar bit pattern" {
     assert bits(.U32(0x80000000)) == 0x80000000
     assert bits(.U64(std.u64.MAX)) == std.u64.MAX
 }
+
+test "checked launches reject wrong counts and widths before touching the driver" {
+    let k = Kernel { handle: 0, params: [Param { offset: 0, size: 8 }, Param { offset: 8, size: 4 }], bytes: 12 }
+    validate_args(k, [.U64(1), .F32(0.5)])?
+    let count = try { validate_args(k, [.U64(1)])?; true } catch { Error { .. } => false }
+    let width = try { validate_args(k, [.U32(1), .F32(0.5)])?; true } catch { Error { .. } => false }
+    assert !count && !width
+}

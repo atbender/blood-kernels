@@ -5,9 +5,9 @@ priv fn demo() needs { cuda.Driver } fails { cuda.Error, ptx.Invalid } {
     defer { let _ = cuda.close(move ctx) }
     let module = cuda.load(kernels.source(.Sm121a)?)?
     defer { let _ = cuda.Driver.unload(module) }
-    let axpy = cuda.bind(module, "saxpy")?
-    let square = cuda.bind(module, "square")?
-    let sum = cuda.bind(module, "row_sum")?
+    let axpy = cuda.bind(module, "saxpy", 5)?
+    let square = cuda.bind(module, "square", 3)?
+    let sum = cuda.bind(module, "row_sum", 3)?
 
     // 13 * 79 leaves a partial warp per row and only three live lanes
     // in the last map block. Four guard values follow the valid output.
