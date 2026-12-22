@@ -42,10 +42,19 @@ cat build/demo.ptx
 
 On Linux with NVIDIA GB10, the CUDA driver and linkable `libcuda.so`, run `make gpu`. It checks SAXPY, in-place squaring, row sums and a partial final block against exact CPU results. With CUDA Toolkit 13 on PATH, `make assemble` checks all three PTX targets. Only GB10 has been tested on hardware.
 
-## Packages
+## Use the packages in your own project
+
+From a Blood package directory, add the generator and, for GPU execution, the driver bindings. Both commands pin the same tested revision.
+
+```sh
+blood pkg add github:atbender/blood-kernels@992f536b8bbd1ca16cb0198c0d98ef45d21affc5 --path ptx
+blood pkg add github:atbender/blood-kernels@992f536b8bbd1ca16cb0198c0d98ef45d21affc5 --path cuda --allow-ffi
+```
 
 - [ptx](ptx) generates elementwise f32 kernels and row reductions. Use the warp sum and vector load helpers when writing custom PTX. The caller supplies trusted code.
 - [cuda](cuda) manages primary contexts and linear device buffers, loads modules and checks argument widths before launch. Use `cuda.bind(module, name, parameter_count)` once per entry. Supply the exact parameter count from its PTX declaration. Keep each module and buffer alive until the GPU has finished. The raw interface trusts your argument layout and pointers.
+
+Run `make sanitize` with NVIDIA Compute Sanitizer to check device memory accesses. The driver package targets little-endian 64-bit Linux and needs `cuFuncGetParamInfo`. `make check` exercises host-side validation without running a kernel.
 
 ## Credits
 
