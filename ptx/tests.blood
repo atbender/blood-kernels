@@ -1,0 +1,37 @@
+namespace ptx
+
+test "map passes inputs, output, coefficients, then count" {
+    let entry = map_f32(Map { name: "axpy", inputs: 2, scalars: 1, body: "fma.rn.f32 %y, %a0, %x0, %x1;" })?
+    assert entry.contains(".param .u64 input0,\n    .param .u64 input1,\n    .param .u64 output,\n    .param .f32 coeff0,\n    .param .u32 count")
+    assert entry.find("@%done ret;")? < entry.find("ld.global.f32")?
+    assert entry.find("ld.global.f32 %x1")? < entry.find("st.global.f32")?
+}
+
+test "bad symbols and register counts fail before assembly" {
+    for name in ["", "_", "9kernel", "x.y", "x()", "a\nb"] {
+        let ok = try { let _ = row_sum_f32(name)?; true } catch { Invalid { .. } => false }
+        assert !ok
+    }
+    for n in [0u64,9,200] {
+        let ok = try { let _ = map_f32(Map { name: "k", inputs: n, body: "ret;" })?; true } catch { Invalid { .. } => false }
+        assert !ok
+    }
+}
+
+test "all lanes reduce with five exchanges" {
+    let s = row_sum_f32("reduce_1")?
+    assert s.contains(".reqntid 32, 1, 1")
+    for step in [16u64,8,4,2,1] {
+        assert s.contains("shfl.sync.bfly.b32 %v, %sum, $step, 31, 0xffffffff;")
+    }
+    assert !s.contains("ftz")
+}
+
+test "target and vector register sequence" {
+    let s = header(.Sm121a)
+    load4(mut s,"ld.global.ca.v4.u32","v",4,"%addr",16)
+    assert s.contains(".target sm_121a")
+    assert s.contains("{%v4, %v5, %v6, %v7}, [%addr+16]")
+    assert header(.Sm80).contains(".target sm_80")
+    assert header(.Sm90).contains(".target sm_90")
+}

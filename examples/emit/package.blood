@@ -1,0 +1,5 @@
+Package {
+    name: "emit"
+    entry: "emit.main"
+    deps: [Dep { name: "kernels" }, Dep { name: "ptx" }]
+}

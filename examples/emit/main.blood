@@ -1,0 +1,24 @@
+namespace emit
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    let arch = if args.is_empty() { "sm_121a" } else { args[0].clone() }
+    let target: ptx.Target = match arch {
+        "sm_80" => .Sm80,
+        "sm_90" => .Sm90,
+        "sm_121a" => .Sm121a,
+        _ => {
+            std.sys.Stdio.eprintln("usage: emit [sm_80|sm_90|sm_121a]")
+            return 2
+        },
+    }
+    if args.len() > 1 { return 2 }
+    let source = kernels.source(target) catch {
+        ptx.Invalid { reason } => {
+            std.sys.Stdio.eprintln(reason)
+            return 1
+        },
+    }
+    std.sys.Stdio.write_out(source) catch { std.sys.IoError { .. } => return 1 }
+    0
+}

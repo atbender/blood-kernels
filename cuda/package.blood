@@ -1,0 +1,15 @@
+Package {
+    name: "cuda"
+    version: "0.1.0"
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "cuInit", "cuDeviceGet", "cuDevicePrimaryCtxRetain", "cuDevicePrimaryCtxRelease_v2",
+            "cuCtxPushCurrent_v2", "cuCtxPopCurrent_v2", "cuCtxSynchronize",
+            "cuModuleLoadData", "cuModuleGetFunction", "cuModuleUnload", "cuFuncGetParamInfo",
+            "cuMemAlloc_v2", "cuMemFree_v2", "cuMemsetD8_v2", "cuMemcpyHtoD_v2",
+            "cuMemcpyDtoH_v2", "cuLaunchKernel", "malloc", "free", "memcpy"
+        ]
+        linux: Link { libs: ["cuda"] }
+    }
+}

@@ -1,0 +1,9 @@
+Package {
+    name: "run"
+    entry: "run.main"
+    deps: [
+        Dep { name: "kernels" }
+        Dep { name: "ptx" }
+        Dep { name: "cuda", allow_ffi: true }
+    ]
+}

@@ -1,0 +1,25 @@
+namespace cuda
+
+test "grid rounding covers partial blocks without overflow" {
+    assert cover(1,256)?.grid == 1
+    assert cover(256,256)?.grid == 1
+    assert cover(257,256)?.grid == 2
+    assert cover(std.u32.MAX,256)?.grid == 16777216
+}
+
+test "invalid dimensions are rejected" {
+    for bad in [
+        Launch { grid: 0, block: 256 }, Launch { grid: 1, block: 0 },
+        Launch { grid: 1, block: 33, block_y: 32 }, Launch { grid: 1, block: 1, block_z: 65 },
+        Launch { grid: 1, block: 1, grid_y: 65536 },
+    ] {
+        let ok = try { validate(bad)?; true } catch { Error { .. } => false }
+        assert !ok
+    }
+}
+
+test "parameter slots preserve the scalar bit pattern" {
+    assert bits(.F32(-2.0)) == 0xc0000000
+    assert bits(.U32(0x80000000)) == 0x80000000
+    assert bits(.U64(std.u64.MAX)) == std.u64.MAX
+}

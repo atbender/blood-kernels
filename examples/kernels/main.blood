@@ -1,0 +1,17 @@
+namespace kernels
+
+/// The CPU emitter and the CUDA host share this exact source.
+pub fn source(target: ptx.Target) -> str fails { ptx.Invalid } {
+    let axpy = ptx.map_f32(ptx.Map {
+        name: "saxpy"
+        inputs: 2
+        scalars: 1
+        body: "fma.rn.f32 %y, %a0, %x0, %x1;"
+    })?
+    let square = ptx.map_f32(ptx.Map {
+        name: "square"
+        body: "mul.rn.f32 %y, %x0, %x0;"
+    })?
+    let sum = ptx.row_sum_f32("row_sum")?
+    ptx.program(target, [axpy, square, sum])
+}

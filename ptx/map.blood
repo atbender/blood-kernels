@@ -1,0 +1,68 @@
+namespace ptx
+
+/// One thread computes one output element. The body gets %x0..%x7
+/// for input values and %a0..%a7 for scalar coefficients, as requested.
+/// Write %y. Use %t0..%t7 for intermediate f32 results.
+pub struct Map {
+    pub name: str
+    pub inputs: u64 = 1
+    pub scalars: u64 = 0
+    pub body: str
+}
+
+/// Arguments in order: input device addresses, output device address,
+/// scalars (f32) and count (u32). Exact in-place operation is supported.
+pub fn map_f32(spec: Map) -> str fails { Invalid } {
+    symbol(spec.name)?
+    if spec.inputs == 0 || spec.inputs > 8 || spec.scalars > 8 {
+        fail Invalid { reason: "expected 1..8 inputs and 0..8 scalars" }
+    }
+    if spec.body.is_empty() {
+        fail Invalid { reason: "missing map body" }
+    }
+    let s = ".visible .entry ${spec.name}(\n"
+    for i in 0..spec.inputs {
+        s.push("    .param .u64 input$i,\n")
+    }
+    s.push("    .param .u64 output,\n")
+    for i in 0..spec.scalars {
+        s.push("    .param .f32 coeff$i,\n")
+    }
+    s.push("""
+    .param .u32 count
+) {
+    .reg .pred %done;
+    .reg .b32 %block, %width, %tid0, %n;
+    .reg .b64 %idx, %off, %ptr, %tmp;
+    .reg .f32 %x<8>, %a<8>, %y, %t<8>;
+    ld.param.u32 %n, [count];
+    mov.u32 %block, %ctaid.x;
+    mov.u32 %width, %ntid.x;
+    mov.u32 %tid0, %tid.x;
+    mul.wide.u32 %idx, %block, %width;
+    cvt.u64.u32 %tmp, %tid0;
+    add.u64 %idx, %idx, %tmp;
+    cvt.u64.u32 %tmp, %n;
+    setp.ge.u64 %done, %idx, %tmp;
+    @%done ret;
+    shl.b64 %off, %idx, 2;
+""")
+    s.push("\n")
+    for i in 0..spec.inputs {
+        s.push("    ld.param.u64 %ptr, [input$i];\n")
+        s.push("    add.u64 %ptr, %ptr, %off;\n")
+        s.push("    ld.global.f32 %x$i, [%ptr];\n")
+    }
+    for i in 0..spec.scalars {
+        s.push("    ld.param.f32 %a$i, [coeff$i];\n")
+    }
+    s.push("    ${spec.body}\n")
+    s.push("""
+    ld.param.u64 %ptr, [output];
+    add.u64 %ptr, %ptr, %off;
+    st.global.f32 [%ptr], %y;
+    ret;
+}
+""")
+    s
+}

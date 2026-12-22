@@ -1,0 +1,85 @@
+namespace cuda
+
+/// Raw CUDA Driver API. Handles and device addresses are 64-bit. Only call
+/// this service directly when you own the buffer extents and CUDA lifetimes.
+pub extern service Driver {
+    fn init(flags: u32) -> i32 = "cuInit";
+    fn device(mut dev: i32, ordinal: i32) -> i32 = "cuDeviceGet";
+    fn retain(mut ctx: u64, dev: i32) -> i32 = "cuDevicePrimaryCtxRetain";
+    fn release(dev: i32) -> i32 = "cuDevicePrimaryCtxRelease_v2";
+    fn push(ctx: u64) -> i32 = "cuCtxPushCurrent_v2";
+    fn pop(mut ctx: u64) -> i32 = "cuCtxPopCurrent_v2";
+    fn sync() -> i32 = "cuCtxSynchronize";
+    fn load(mut module: u64, source: std.ffi.CStr) -> i32 = "cuModuleLoadData";
+    fn unload(module: u64) -> i32 = "cuModuleUnload";
+    fn lookup(mut handle: u64, module: u64, name: std.ffi.CStr) -> i32 = "cuModuleGetFunction";
+    fn param(handle: u64, index: u64, mut offset: u64, mut bytes: u64) -> i32 = "cuFuncGetParamInfo";
+    fn alloc(mut address: u64, bytes: u64) -> i32 = "cuMemAlloc_v2";
+    fn release_mem(address: u64) -> i32 = "cuMemFree_v2";
+    fn fill(address: u64, value: u8, bytes: u64) -> i32 = "cuMemsetD8_v2";
+    fn upload(address: u64, @ptr data: [u16], bytes: u64) -> i32 = "cuMemcpyHtoD_v2";
+    fn download(@ptr mut data: [u16], address: u64, bytes: u64) -> i32 = "cuMemcpyDtoH_v2";
+    fn put(address: u64, @ptr data: [f32], bytes: u64) -> i32 = "cuMemcpyHtoD_v2";
+    fn get(@ptr mut data: [f32], address: u64, bytes: u64) -> i32 = "cuMemcpyDtoH_v2";
+    fn launch(kernel: u64, gx: u32, gy: u32, gz: u32, bx: u32, by: u32, bz: u32,
+              shared_bytes: u32, stream: u64, @ptr params: [u64], extra: u64) -> i32 = "cuLaunchKernel";
+    fn alloc_host(bytes: u64) -> u64 = "malloc";
+    fn copy_host(address: u64, @ptr data: [u64], size: u64) -> u64 = "memcpy";
+    fn free_host(ptr: u64) = "free";
+}
+
+/// Codes above zero come from CUDA. A negative code reports a local error.
+pub struct Error { pub call: str, pub code: i32 }
+
+pub fn check(code: i32, call: str) fails { Error } {
+    if code != 0 { fail Error { call: call.clone(), code } }
+}
+
+pub linear struct Context { priv dev: i32, priv handle: u64 }
+
+/// Retain and push a primary context on the calling thread. Pair with
+/// close() on that thread, in reverse order. No device reset is performed.
+pub fn open(ordinal: i32) -> Context needs { Driver } fails { Error } {
+    check(Driver.init(0), "cuInit")?
+    let dev: i32 = 0
+    let handle: u64 = 0
+    check(Driver.device(mut dev, ordinal), "cuDeviceGet")?
+    check(Driver.retain(mut handle, dev), "cuDevicePrimaryCtxRetain")?
+    errdefer { let _ = Driver.release(dev) }
+    check(Driver.push(handle), "cuCtxPushCurrent")?
+    Context { dev, handle }
+}
+
+pub fn close(move context: Context) -> i32 needs { Driver } {
+    let Context { dev, handle } = move context
+    let current: u64 = 0
+    let rc = Driver.pop(mut current)
+    if rc != 0 { return rc }
+    if current != handle {
+        let _ = Driver.push(current)
+        return -1
+    }
+    Driver.release(dev)
+}
+
+pub fn load(source: str) -> u64 needs { Driver } fails { Error } {
+    let module: u64 = 0
+    provide { std.mem.Arena } {
+        let p = std.ffi.CStr.from_str(source) catch {
+            std.Malformed { .. } => fail Error { call: "NUL in PTX", code: -1 },
+        }
+        check(Driver.load(mut module, p), "cuModuleLoadData")?
+    }
+    module
+}
+
+pub fn lookup(module: u64, name: str) -> u64 needs { Driver } fails { Error } {
+    let handle: u64 = 0
+    provide { std.mem.Arena } {
+        let c_name = std.ffi.CStr.from_str(name) catch {
+            std.Malformed { .. } => fail Error { call: "NUL in symbol", code: -1 },
+        }
+        check(Driver.lookup(mut handle, module, c_name), name)?
+    }
+    handle
+}

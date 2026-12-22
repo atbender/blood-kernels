@@ -1,0 +1,70 @@
+namespace run
+
+priv fn demo() needs { cuda.Driver } fails { cuda.Error, ptx.Invalid } {
+    let ctx = cuda.open(0)?
+    defer { let _ = cuda.close(move ctx) }
+    let module = cuda.load(kernels.source(.Sm121a)?)?
+    defer { let _ = cuda.Driver.unload(module) }
+    let axpy = cuda.bind(module, "saxpy")?
+    let square = cuda.bind(module, "square")?
+    let sum = cuda.bind(module, "row_sum")?
+
+    // 13 * 79 leaves a partial warp per row and only three live lanes
+    // in the last map block. Four guard values follow the valid output.
+    let x: Vec<f32> = []
+    let y: Vec<f32> = []
+    for i in 0..1031 {
+        x.push((i%7).to_f32()-3.0)
+        y.push((i%5).to_f32())
+    }
+    let a = cuda.alloc(x.len()*4)?
+    defer { let _ = cuda.free(move a) }
+    let b = cuda.alloc(y.len()*4)?
+    defer { let _ = cuda.free(move b) }
+    cuda.upload(a, x)?
+    cuda.upload(b, y)?
+    let shape = cuda.cover(1027, 256)?
+    cuda.launch(axpy, shape, [
+        .U64(a.address), .U64(b.address), .U64(b.address), .F32(-2.0), .U32(1027)
+    ])?
+    cuda.launch(square, shape, [.U64(b.address), .U64(b.address), .U32(1027)])?
+    cuda.launch(sum, cuda.Launch { grid: 13, block: 32 }, [
+        .U64(b.address), .U64(a.address), .U32(79)
+    ])?
+    cuda.check(cuda.Driver.sync(), "cuCtxSynchronize")?
+    let got = y.clone()
+    cuda.download(mut got, b)?
+    let sums: Vec<f32> = []
+    for _ in 0..13 { sums.push(0.0) }
+    cuda.download(mut sums, a)?
+    for row in 0..13 {
+        let expected: f32 = 0.0
+        for j in 0..79 {
+            let i = row*79+j
+            let v = y[i] - 2.0*x[i]
+            cuda.check(if got[i] == v*v { 0 } else { -1 }, "element $i")?
+            expected += v*v
+        }
+        cuda.check(if sums[row] == expected { 0 } else { -1 }, "sum $row")?
+    }
+    for i in 1027..1031 {
+        if got[i] != y[i] { fail cuda.Error { call: "tail guard", code: -1 } }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { cuda.Driver } {
+        demo() catch {
+            cuda.Error { call, code } => {
+                std.sys.Stdio.eprintln("$call failed ($code)")
+                return 1
+            },
+            ptx.Invalid { reason } => {
+                std.sys.Stdio.eprintln(reason)
+                return 2
+            },
+        }
+    }
+    std.sys.Stdio.write_out("Verified 1027 values, 13 row sums and 4 tail guards\n") catch { std.sys.IoError { .. } => return 1 }
+    0
+}

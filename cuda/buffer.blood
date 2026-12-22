@@ -1,0 +1,27 @@
+namespace cuda
+
+/// Own a device allocation. Its address is borrowed by kernels and remains
+/// valid until free. Synchronize outstanding uses before freeing it.
+pub linear struct Buffer { priv address: u64, priv bytes: u64 }
+
+pub fn alloc(bytes: u64) -> Buffer needs { Driver } fails { Error } {
+    if bytes == 0 { fail Error { call: "empty allocation", code: -1 } }
+    let address: u64 = 0
+    check(Driver.alloc(mut address, bytes), "cuMemAlloc")?
+    Buffer { address, bytes }
+}
+
+pub fn free(move buf: Buffer) -> i32 needs { Driver } {
+    let Buffer { address, .. } = move buf
+    Driver.release_mem(address)
+}
+
+pub fn upload(buf: Buffer, data: [f32]) needs { Driver } fails { Error } {
+    if data.len() > buf.bytes / 4 { fail Error { call: "upload too large", code: -1 } }
+    if !data.is_empty() { check(Driver.put(buf.address, data, data.len()*4), "cuMemcpyHtoD")? }
+}
+
+pub fn download(mut data: [f32], buf: Buffer) needs { Driver } fails { Error } {
+    if data.len() > buf.bytes / 4 { fail Error { call: "download too large", code: -1 } }
+    if !data.is_empty() { check(Driver.get(mut data, buf.address, data.len()*4), "cuMemcpyDtoH")? }
+}

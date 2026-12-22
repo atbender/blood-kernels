@@ -1,0 +1,99 @@
+namespace cuda
+
+@derive(Copy)
+pub struct Launch {
+    pub grid: u32
+    pub block: u32
+    pub grid_y: u32 = 1
+    pub grid_z: u32 = 1
+    pub block_y: u32 = 1
+    pub block_z: u32 = 1
+    pub shared_bytes: u32 = 0
+    pub stream: u64 = 0
+}
+
+/// Size a one-dimensional launch without overflowing at u32.MAX.
+pub fn cover(count: u32, threads: u32) -> Launch fails { Error } {
+    if count == 0 || threads == 0 || threads > 1024 {
+        fail Error { call: "invalid launch size", code: -1 }
+    }
+    let shape = Launch { grid: (count-1)/threads+1, block: threads }
+    validate(shape)?
+    shape
+}
+
+priv fn validate(s: Launch) fails { Error } {
+    if s.grid == 0 || s.grid > 2147483647 || s.grid_y == 0 || s.grid_y > 65535 ||
+        s.grid_z == 0 || s.grid_z > 65535 || s.block == 0 || s.block > 1024 ||
+        s.block_y == 0 || s.block_y > 1024 || s.block_z == 0 || s.block_z > 64 ||
+        s.block * s.block_y * s.block_z > 1024 {
+        fail Error { call: "invalid CUDA grid or block", code: -1 }
+    }
+}
+
+/// One host slot per argument. Use U64 for addresses. CUDA reports widths,
+/// so the caller still has to distinguish f32 and u32 and own each address.
+@derive(Copy)
+pub enum Arg { U64(u64), U32(u32), F32(f32) }
+
+priv fn bits(arg: Arg) -> u64 {
+    match arg {
+        .U64(v) => v,
+        .U32(v) => v.to_u64(),
+        .F32(v) => v.to_bits().to_u64(),
+    }
+}
+
+pub struct Kernel { priv handle: u64, priv sizes: Vec<u64> }
+
+/// Resolve and inspect the parameter list once, outside a capture or loop.
+pub fn bind(module: u64, name: str) -> Kernel needs { Driver } fails { Error } {
+    let handle = lookup(module, name)?
+    let sizes: Vec<u64> = []
+    for i in 0..=64 {
+        let offset: u64 = 0
+        let size: u64 = 0
+        let code = Driver.param(handle, i, mut offset, mut size)
+        // CUDA_ERROR_INVALID_VALUE marks the first index past the last parameter.
+        if code == 1 { return Kernel { handle, sizes } }
+        check(code, "cuFuncGetParamInfo")?
+        if size != 4 && size != 8 {
+            fail Error { call: "expected 4 or 8 byte arguments", code: -1 }
+        }
+        sizes.push(size)
+    }
+    fail Error { call: "too many arguments", code: -1 }
+}
+
+pub fn launch(kernel: Kernel, shape: Launch, args: [Arg]) needs { Driver } fails { Error } {
+    if args.len() != kernel.sizes.len() { fail Error { call: "argument count", code: -1 } }
+    let words: Vec<u64> = []
+    for i in 0..args.len() {
+        let wide = args[i] is .U64(_)
+        if wide != (kernel.sizes[i] == 8) { fail Error { call: "argument width", code: -1 } }
+        words.push(bits(args[i]))
+    }
+    launch_raw(kernel.handle, shape, words)?
+}
+
+/// For existing hosts that already know the signature. The caller must
+/// supply exactly one word per parameter, each at most eight bytes wide.
+pub fn launch_raw(kernel: u64, s: Launch, words: [u64]) needs { Driver } fails { Error } {
+    validate(s)?
+    if kernel == 0 || words.len() > 64 { fail Error { call: "invalid launch", code: -1 } }
+    let params: Vec<u64> = []
+    // cuLaunchKernel copies the argument values during submission. Each
+    // small scalar occupies the low end of an aligned little-endian slot.
+    let address = Driver.alloc_host(8 * (words.len()+1))
+    if address == 0 { fail Error { call: "malloc", code: -1 } }
+    defer Driver.free_host(address)
+    if !words.is_empty() { let _ = Driver.copy_host(address, words, 8 * words.len()) }
+    for i in 0..words.len() { params.push(address + i * 8) }
+    check(Driver.launch(kernel, s.grid, s.grid_y, s.grid_z, s.block, s.block_y,
+        s.block_z, s.shared_bytes, s.stream, params, 0), "cuLaunchKernel")?
+}
+
+/// One-dimensional launch using the same raw ABI as launch_raw.
+pub fn dispatch(kernel: u64, grid: u32, block: u32, words: [u64], stream: u64) needs { Driver } fails { Error } {
+    launch_raw(kernel, Launch { grid, block, stream }, words)?
+}
