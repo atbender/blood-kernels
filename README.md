@@ -26,9 +26,9 @@ We reimplemented selected CUDA kernels from [MiaAI-Lab’s NemoChonk engine](htt
 
 These are end-to-end engine measurements for greedy prose on Mistral’s Nano 95B-A7B Preview with MTP 3. They include prompt processing and exclude HTTP and tokenization. Each throughput column is a median. The change is the median of the eight paired percentages. We ran stock first and the hybrid second. Outputs varied (22/64 identical at eight streams). One-stream decoding alone was 0.7% slower.
 
-[Method, holdout and limitations](https://github.com/atbender/blood-recipe-nemochonk/blob/main/BENCHMARKS.md) · [Raw measurements](https://github.com/atbender/blood-recipe-nemochonk/tree/main/evidence/release)
+[Method, holdout and limitations](https://github.com/atbender/blood-mistral-5-nano-nemochonk/blob/main/BENCHMARKS.md) · [Raw measurements](https://github.com/atbender/blood-mistral-5-nano-nemochonk/tree/main/evidence/release)
 
-The [NemoChonk recipe](https://github.com/atbender/blood-recipe-nemochonk) contains the specialized PTX and engine integration. These results belong to that specific combination. The framework was extracted from the experiment.
+The [NemoChonk recipe](https://github.com/atbender/blood-mistral-5-nano-nemochonk) contains the specialized PTX and engine integration. These results belong to that specific combination. The framework was extracted from the experiment.
 
 ## Try it
 
