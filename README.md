@@ -1,4 +1,4 @@
-# blood-kernels
+<img src="assets/blood-kernels.png" width="100%" alt="blood-kernels — Blood → PTX → CUDA">
 
 Write a kernel in [Blood](https://github.com/anomalyco/blood), inspect its PTX, then launch it through the NVIDIA CUDA Driver API. The driver JIT-compiles the PTX. The examples need no CUDA C++, Python or model weights.
 
